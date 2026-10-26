@@ -18,14 +18,7 @@ class PasswordGenerator:
 
     def __init__(self) -> None:
         pass
-
-    def getRandomChar(self):
-        # current_time = int(time.time())
-        # current_time = int(datetime.now().timestamp())
-        currentTimeWithMs = int(datetime.now().strftime("%Y%m%d%H%M%S%f"))
-        random.seed(currentTimeWithMs)
-        return random.choice(self.charset)
-
+    
     async def asyncioSleepMilliseconds(self, milliseconds):
         await asyncio.sleep(milliseconds / 1000)
 
@@ -33,10 +26,6 @@ class PasswordGenerator:
         asyncio.run(self.asyncioSleepMilliseconds(milliseconds))
 
     def getSecretChar(self):
-        currentTimeWithMs = int(datetime.now().strftime("%Y%m%d%H%M%S%f"))
-        self.sleepMilliseconds(
-            currentTimeWithMs % self.maxGeneratingInterval
-        )  # extra randomness
         return secrets.choice(self.charset)
 
     def run(self):
