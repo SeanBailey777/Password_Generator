@@ -15,7 +15,7 @@ class PasswordGenerator:
     characters = string.ascii_letters + string.digits
     charset = characters
     maxGeneratingInterval = 100
-    defaultLen = "128"
+    defaultLen = "64"
     # The Python secrets docs say 256 bits "is believed" sufficient (as of 2015).
     recommendedEntropyBits = 256
 
@@ -70,7 +70,7 @@ class PasswordGenerator:
         while True:
             try:
                 inputStr = input(
-                    """(number = length, default to 128, will include special characters if end with '?'. ^c to exit)\nInput a number and an optional '?': """
+                    """(number = length, default to 64, will include special characters if end with '?'. ^c to exit)\nInput a number and an optional '?': """
                 )
                 length, self.charset = self.parseInput(inputStr)
                 randomString = self.generatePassword(length)
