@@ -7,7 +7,7 @@ python3, pip, pyinstaller
 
 ```shell
 
-linux$ pyinstaller ./passwordGenerator.py -F --dist ./
+linux$ pyinstaller ./src/passwordGenerator.py -F --distpath ./
 windows> pyinstaller .\src\passwordGenerator.py --onefile --distpath .\
 ```
 
