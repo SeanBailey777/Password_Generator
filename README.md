@@ -11,15 +11,18 @@ windows> .\passwordGenerator.exe
 GitHub builds both files after each code change on `main` (see `.github/workflows/build.yml`).
 
 ## requirement to compile:
-python3, pip, pyinstaller
+mise. It installs python and uv (see `mise.toml`), and uv installs pyinstaller (see `pyproject.toml` and `uv.lock`).
 
 ## compile to binary
 
 ```shell
-
-linux$ pyinstaller ./src/passwordGenerator.py -F
-windows> pyinstaller .\src\passwordGenerator.py --onefile
+mise install
+uv sync
+linux$ uv run pyinstaller ./src/passwordGenerator.py -F
+windows> uv run pyinstaller .\src\passwordGenerator.py --onefile
 ```
+
+Run these in a shell where mise is active, or start each command with `mise exec --`.
 
 The new file goes to `dist/`. Git ignores that folder, so a local build never overwrites the files that GitHub builds.
 

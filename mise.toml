@@ -1,2 +1,7 @@
 [tools]
 python = "3.12"
+uv = "0.14.0"
+
+[env]
+# uv can pick a Python it downloaded itself; this makes uv use mise's Python.
+UV_PYTHON = { value = "{{ tools.python.path }}", tools = true }
