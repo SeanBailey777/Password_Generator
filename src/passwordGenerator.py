@@ -1,7 +1,7 @@
 # Author: Sean Bailey
 # 210216
-# linux$ pyinstaller ./passwordGenerator.py -F --dist ./
-# windows> pyinstaller .\src\passwordGenerator.py --onefile --distpath .\
+# linux$ pyinstaller ./src/passwordGenerator.py -F
+# windows> pyinstaller .\src\passwordGenerator.py --onefile
 
 import math
 import string

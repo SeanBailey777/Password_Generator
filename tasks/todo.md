@@ -1,3 +1,165 @@
+# Ready-to-run files after `git clone` or `git pull`
+
+- Repo: `/home/user0/dev_env/Password_Generator`
+- Branch: `feat/clean-up-and-anymation-improvements`
+- Base commit: `e235c07` ("removed old exe, updated mise, updated readme"). Line numbers in this section refer to that commit.
+- Request (2026-12-20): "I still want to build it, so when I clone/pull it I have exe ready for me to use."
+- Status: option 1 approved on 2026-12-20 ("sounds good to me, set up optino 1").
+
+## Goal
+
+After `git clone` or `git pull` on `main`, the repo root holds two files that match the source:
+
+- `passwordGenerator` for Linux
+- `passwordGenerator.exe` for Windows
+
+## Facts
+
+1. PyInstaller builds only for the system it runs on, so this Linux computer makes a Linux file and not an `.exe`. Source: https://pyinstaller.org/en/stable/usage.html, "Supporting Multiple Operating Systems": "you must install PyInstaller on each platform and bundle your app separately on each."
+2. The local Linux build works. `passwordGenerator` (11,230,768 bytes, 2026-12-20 09:00) gave the right output for `20`, `0`, `abc`, `?`, and an empty line. It ended with `EXIT=0`.
+3. The local Linux build also fits older Linux systems, because it needs only `GLIBC_2.17` or newer. GLIBC is the C library that Linux programs use. Check: `objdump -p` on `passwordGenerator`, `libpython3.12.so.1.0`, and `lib-dynload/*.so` from the mise Python 3.12.16.
+4. GitHub blocks files larger than 100 MiB and recommends repos "ideally less than 1 GB". Source: https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-large-files-on-github
+
+## Options
+
+1. **GitHub builds both files (recommended).** Each code change on `main` gives two new files, built from that exact source. The repo grows by about 20 MB per build, and you run `git pull` before your next push to `main`.
+2. **You build by hand.** It needs no automation, and the Linux file is ready after one commit. You get no `.exe` without a Windows PC, and you must rebuild after each code change.
+
+The 20 MB is 11,230,768 bytes (Linux file) plus 9,436,236 bytes (the old `.exe`, removed in `e235c07`). GitHub Releases do not fit the request, because a release file does not arrive with `git clone`.
+
+## How option 1 works
+
+1. A push that changes `src/`, `mise.toml`, or the workflow file starts one build on Linux and one on Windows.
+2. Each system runs its new file once with the input `20` and checks for `Entropy: 119 bits`.
+3. Only on `main`, a second job commits both files to the repo root. Other branches get the test but no commit, so branches never conflict on binary files.
+4. The commit from GitHub starts no new build. Source: https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow: "if a workflow run pushes code using the repository's `GITHUB_TOKEN`, a new workflow will not run".
+5. GitHub reads `mise.toml`, so it uses the same Python 3.12 builds as this computer. PyInstaller is pinned to `6.22.3`, the version on this computer.
+
+## Safety choices
+
+- Each action is pinned to a full commit SHA, so a moved tag cannot change the code that runs. Source: https://docs.github.com/en/actions/reference/security/secure-use, "Pin actions to a full-length commit SHA".
+- The build job can only read the repo. Only the commit job can write to it.
+- `jdx/mise-action` is the only action that GitHub did not make. The owner of mise publishes it, and this computer already runs mise.
+- `ubuntu-22.04` is not used, because GitHub stops supporting it on April 17, 2027. Source: https://github.com/actions/runner-images/issues/14254
+
+## Checklist: Claude
+
+- [x] 1. Add `.github/workflows/build.yml` (full text below).
+- [x] 2. Add `build/`, `dist/`, and `*.spec` to `.gitignore`. PyInstaller writes them again on each build.
+- [x] 3. Update `README.md`: say which file to run, and remove `--distpath` from the build commands (`README.md:10-11`). A local test build then goes to `dist/` and cannot overwrite the committed files. Update the same commands in `src/passwordGenerator.py:3-4`.
+- [x] 4. Move the untracked `passwordGenerator` in the repo root to the trash. If it stays, `git pull` on `main` stops, because git does not overwrite untracked files. Test 1 puts the same program in `dist/`.
+- [x] 5. Run the tests below.
+
+## Checklist: Sean
+
+- [ ] 6. Commit and push this branch. The "Actions" tab on GitHub must show two green build jobs.
+- [ ] 7. Merge the branch into `main`. GitHub builds again and commits both files.
+- [ ] 8. Run `git pull` on `main`. Both files are then in the repo root.
+
+## Workflow file: `.github/workflows/build.yml`
+
+```yaml
+name: Build binaries
+
+on:
+  push:
+    # Path filters do not apply to tag pushes, so this allows branch pushes only.
+    branches: ["**"]
+    paths:
+      - src/**
+      - mise.toml
+      - .github/workflows/build.yml
+
+permissions:
+  contents: read
+
+# A newer push cancels the older run, so an old build never replaces a newer one.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          # The action's README says to turn the cache off in jobs that publish files.
+          cache: false
+      - run: mise exec -- python -m pip install pyinstaller==6.22.3
+      - run: mise exec -- python -m PyInstaller src/passwordGenerator.py --onefile
+      - name: Run the new file once
+        run: |
+          echo 20 | ./dist/passwordGenerator | grep "Entropy: 119 bits"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.os }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  commit:
+    # Only main stores the files, so branches never conflict on them.
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          merge-multiple: true
+      - name: Commit the files
+        run: |
+          # The artifact upload resets every file to mode 644.
+          chmod +x passwordGenerator
+          git add passwordGenerator passwordGenerator.exe
+          if git diff --cached --quiet; then
+            echo "The files did not change."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "build binaries from $GITHUB_SHA"
+          # main can move during the build, for example by a README change.
+          git pull --rebase
+          git push
+```
+
+## Tests on this computer
+
+1. Run the PyInstaller command from the workflow. Then `echo 20 | ./dist/passwordGenerator` must show `Entropy: 119 bits`.
+2. Parse the workflow file as YAML.
+3. Run the git steps of the commit job in a throwaway copy with a local remote. The Linux file must have mode `100755`, which means "executable". A second run with the same files must end without an error.
+4. `git status` must show only the files from this plan, plus `secure-random-handoff.md`.
+
+## Unknown until it runs
+
+- The Windows build. This computer cannot test it, so the first push tests it.
+- Windows Defender. It may block the new `.exe`, as `README.md:14-15` already says.
+- The cost. A public repo pays nothing. A private repo on GitHub Free has $12 of build time per month, at $0.006 (Linux) and $0.010 (Windows) per minute. Source: https://docs.github.com/en/billing/concepts/product-billing/github-actions
+
+## Review
+
+Items 1 to 5 are done (2026-12-20). Nothing is committed or pushed.
+
+- Test 1: the PyInstaller command built `dist/passwordGenerator` (11,229,480 bytes). It showed `Entropy: 119 bits` for `20`. The output for `0`, `abc`, `?`, and an empty line was also right, with `EXIT=0`.
+- Test 2 found an error in the first version of the workflow: "mapping values are not allowed here", line 38. The colon in `"Entropy: 119 bits"` is not allowed in a one-line `run:`, so that step now uses `run: |`. After the fix, a check against the public workflow schema (https://github.com/SchemaStore/schemastore, `src/schemas/json/github-workflow.json`) showed `schema errors: 0`.
+- Test 3: the commit steps ran in a throwaway copy and ended with `ALL TESTS PASSED` and `EXIT=0`. `main` moved during that test, and the push still worked. The Linux file has mode `100755`. The second run printed "The files did not change."
+- Test 4: `git status` shows only the files from this plan, plus `secure-random-handoff.md`.
+- One addition to the plan: `branches: ["**"]`. Without it, each tag push also starts a build. Source: https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow, "Path filters are not evaluated for pushes of tags."
+- Not tested here: the Windows build and the two `git config` lines. The settings on this computer block `git config` for Claude, so test 3 set the same name with environment variables. The two lines come from https://github.com/actions/checkout, "Push a commit using the built-in token".
+
+---
+
 # Input check for the password length
 
 - Repo: `/home/user0/dev_env/Password_Generator`
