@@ -7,6 +7,8 @@ on:
     paths:
       - src/**
       - mise.toml
+      - pyproject.toml
+      - uv.lock
       - .github/workflows/build.yml
 
 permissions:
@@ -32,8 +34,9 @@ jobs:
         with:
           # The action's README says to turn the cache off in jobs that publish files.
           cache: false
-      - run: mise exec -- python -m pip install pyinstaller==6.22.3
-      - run: mise exec -- python -m PyInstaller src/passwordGenerator.py --onefile
+      # --locked stops the build when uv.lock does not match pyproject.toml.
+      - run: mise exec -- uv sync --locked
+      - run: mise exec -- uv run pyinstaller src/passwordGenerator.py --onefile
       - name: Run the new file once
         run: |
           echo 20 | ./dist/passwordGenerator | grep "Entropy: 119 bits"
