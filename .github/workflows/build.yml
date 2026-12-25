@@ -39,11 +39,13 @@ jobs:
       - run: mise exec -- uv run pyinstaller src/passwordGenerator.py --onefile
       - name: Run the new file once
         run: |
+          cp config.json dist/
           echo 20 | ./dist/passwordGenerator | grep "Entropy: 119 bits"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.os }}
-          path: dist/
+          # Not all of dist/: its config.json would overwrite the tracked file in the commit job.
+          path: dist/passwordGenerator*
           if-no-files-found: error
           retention-days: 1
 

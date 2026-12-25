@@ -1,3 +1,290 @@
+# Settings in `config.json` instead of in the code
+
+- Repo: `/home/user0/dev_env/Password_Generator`
+- Branch: `feat/config-json`, made from `origin/main` at `c7b5cf4` ("build binaries from 6399d37…"). Line numbers in this section refer to that commit.
+- Request (2026-12-25): "migrate inline harcoded config to python execution path/binary/exe file's ./config.json file, e.g. the default length. no action, plan first."
+- Decisions (2026-12-25): one file in the repo root, and "Stop with an error, and print an example of what config.json should has".
+- Status: plan approved on 2026-12-25 ("plan lgtm, proceed"). Items 1 to 5 are done.
+
+## Goal
+
+1. You change a setting in `config.json`, and the program uses it at the next start. No new build is necessary.
+2. `passwordGenerator`, `passwordGenerator.exe`, and `src/passwordGenerator.py` read the same `config.json` in the repo root.
+3. When `config.json` is missing or wrong, the program stops. It shows the path, the reason, and a correct example.
+
+## What moves
+
+| Setting | Replaces in `src/passwordGenerator.py` | Allowed values |
+|---|---|---|
+| `defaultLength` | `"64"` at line 18, and the fixed "64" in the prompt at line 73 | a whole number, 1 or more |
+| `recommendedEntropyBits` | `256` at line 20 | a whole number, 1 or more |
+| `specialCharacters` | `string.punctuation` at line 39 | text with 1 or more characters |
+
+These values stay in the code:
+
+- Letters and digits (`src/passwordGenerator.py:15`). A mistake there weakens every password.
+- `maxGeneratingInterval` (`src/passwordGenerator.py:17`). Nothing uses it.
+- The spinner characters and speed (`src/loadingAnimation.py:13` and `src/loadingAnimation.py:19`). They change only the look.
+
+## What you see on an error
+
+```
+Config error: /home/user0/dev_env/Password_Generator/config.json: defaultLength must be a whole number of 1 or more, got "64"
+
+Example of a correct config.json:
+{
+  "defaultLength": 64,
+  "recommendedEntropyBits": 256,
+  "specialCharacters": "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
+}
+
+Press Enter to close.
+```
+
+- The program makes no password, and it ends with exit code 1.
+- "Press Enter to close." shows only in a terminal window. Without it, the window of a double-clicked `.exe` closes before you can read the error.
+- The example values are in `src/config.py`, but only as text for this message. The program never uses them as settings.
+
+## Checklist: Claude
+
+- [x] 1. Create branch `feat/config-json` from `origin/main`, and write this plan.
+- [x] 2. Add `config.json` and `src/config.py`.
+- [x] 3. Change `src/passwordGenerator.py`, and keep its Windows line endings.
+- [x] 4. Change `.github/workflows/build.yml:40-46` and `README.md`.
+- [x] 5. Run the tests below.
+
+## Checklist: Sean
+
+- [ ] 6. Commit and push the branch. Both `build` jobs in the Actions tab must be green.
+- [ ] 7. Merge into `main`. After the commit from GitHub's bot, run `git pull` on `main`.
+
+## Tests on this computer
+
+1. Try 26 missing or wrong `config.json` files, for example broken JSON, `0`, `"64"`, `64.5`, and `true`. Each one must show the path, the reason, and the example. Each one must end with exit code 1 and no password.
+2. Save the printed example as `config.json`. The program must work with it.
+3. Change each setting. The program must follow the change, also from another folder and through a symbolic link.
+4. Use the new `config.json` with the 12 inputs from "Expected end-to-end output" (last section of this file). The output must be the same as today.
+5. Run the workflow schema check. It must show `schema errors: 0`.
+
+Tests 1 to 3 run on the Python script and on a local Linux build. The exact code below already passed all five tests in a temporary copy (2026-12-25). Step 5 repeats them on the real files.
+
+## Unknown until it runs
+
+- The Windows file. This computer cannot build it, so the push in step 6 tests it.
+- "Press Enter to close." after a double-click on Windows. It works in a Linux terminal.
+
+## Facts behind the design
+
+1. **Folder.** A one-file build unpacks into a temporary folder, and `__file__` points there. So a built program must use the folder of `sys.executable`, which is the real file, even after a start through a symbolic link. Source: https://github.com/pyinstaller/pyinstaller/blob/v6.22.3/doc/runtime-information.rst?plain=1#L17-L22, and lines 150-162 of the same file.
+2. **Encoding.** `json.loads` takes bytes and finds UTF-8 or UTF-16 itself, so a file from Windows Notepad works. Source: https://github.com/python/cpython/blob/v3.12.16/Lib/json/__init__.py#L244-L271, and line 341 of the same file.
+3. **GitHub build.** The test starts the new program in `dist/` (`.github/workflows/build.yml:42`), and that folder has no `config.json`. Without the `cp` line, the test fails. The upload must then skip that copy, because the `commit` job unpacks the upload over the repo root (`.github/workflows/build.yml:59-61`). Source for the wildcard: https://github.com/actions/upload-artifact/blob/cf430e030ddbb5b0abf93d22962f4752f3646cd9/README.md?plain=1#L184-L196
+4. **Line endings.** `src/passwordGenerator.py` has Windows line endings (`git ls-files --eol` shows `crlf`). The edit keeps them, so the diff shows only the changed lines.
+5. **Repeated characters.** `src/passwordGenerator.py:61` calculates the entropy from the number of characters in the set. A repeated character, for example `"!!"`, would make that number too high. So the program removes repeats.
+
+## Exact changes
+
+### New file: `config.json`
+
+```json
+{
+  "defaultLength": 64,
+  "recommendedEntropyBits": 256,
+  "specialCharacters": "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
+}
+```
+
+### New file: `src/config.py`
+
+```python
+import json
+import string
+import sys
+from pathlib import Path
+
+# Only the error message shows these values. The program never uses them as settings.
+exampleSettings = {
+    "defaultLength": 64,
+    "recommendedEntropyBits": 256,
+    "specialCharacters": string.punctuation,
+}
+
+
+class ConfigError(Exception):
+    pass
+
+
+class Config:
+    def __init__(self, settings) -> None:
+        self.defaultLength = self.getWholeNumber(settings, "defaultLength")
+        self.recommendedEntropyBits = self.getWholeNumber(settings, "recommendedEntropyBits")
+        self.specialCharacters = self.getText(settings, "specialCharacters")
+
+    def getSetting(self, settings, name):
+        if name not in settings:
+            raise ConfigError(f"{name} is missing")
+        return settings[name]
+
+    def getWholeNumber(self, settings, name):
+        value = self.getSetting(settings, name)
+        # Not isinstance(): JSON true becomes True, and Python counts True as the number 1.
+        if type(value) is not int or value < 1:
+            raise ConfigError(f"{name} must be a whole number of 1 or more, got {json.dumps(value)}")
+        return value
+
+    def getText(self, settings, name):
+        value = self.getSetting(settings, name)
+        if not isinstance(value, str) or value == "":
+            raise ConfigError(f"{name} must be text with 1 or more characters, got {json.dumps(value)}")
+        return value
+
+
+def getConfigFolder():
+    if getattr(sys, "frozen", False):
+        # A built program unpacks into a temporary folder, and __file__ points there.
+        return Path(sys.executable).parent
+    # The script is in src/, and config.json is one folder above it.
+    return Path(__file__).resolve().parent.parent
+
+
+def readSettings(path):
+    try:
+        # json.loads detects the encoding of bytes, so a file from Windows Notepad works too.
+        settings = json.loads(path.read_bytes())
+    except OSError as e:
+        raise ConfigError(e.strerror) from None
+    except ValueError as e:
+        raise ConfigError(f"not valid JSON: {e}") from None
+    if not isinstance(settings, dict):
+        raise ConfigError("the settings must be inside { }")
+    return settings
+
+
+def loadConfig():
+    path = getConfigFolder() / "config.json"
+    try:
+        return Config(readSettings(path))
+    except ConfigError as e:
+        example = json.dumps(exampleSettings, indent=2)
+        raise ConfigError(f"{path}: {e}\n\nExample of a correct {path.name}:\n{example}") from None
+```
+
+### `src/passwordGenerator.py`
+
+The first change, in the build comments, adds the missing `uv run` from the uv section below.
+
+```diff
+@@ lines 3-4, build comments
+-# linux$ pyinstaller ./src/passwordGenerator.py -F
+-# windows> pyinstaller .\src\passwordGenerator.py --onefile
++# linux$ uv run pyinstaller ./src/passwordGenerator.py -F
++# windows> uv run pyinstaller .\src\passwordGenerator.py --onefile
+@@ lines 6-12, imports
+ import string
++import sys
+ import random
+ from datetime import datetime
+ import secrets
+ import asyncio
++from config import ConfigError, loadConfig
+ from loadingAnimation import LoadingAnimation
+@@ lines 17-23, class PasswordGenerator
+     maxGeneratingInterval = 100
+-    defaultLen = "64"
+-    # The Python secrets docs say 256 bits "is believed" sufficient (as of 2015).
+-    recommendedEntropyBits = 256
+ 
+-    def __init__(self) -> None:
+-        pass
++    def __init__(self, config) -> None:
++        self.config = config
+@@ lines 38-42, parseInput
+         if lengthStr.endswith("?"):
+-            charset += string.punctuation
++            # set() removes repeats: a repeated character would make the entropy number too high.
++            charset = "".join(set(charset + self.config.specialCharacters))
+             lengthStr = lengthStr[:-1]
+         if lengthStr == "":
+-            lengthStr = self.defaultLen
++            return self.config.defaultLength, charset
+@@ lines 64-67, printEntropy
+-        if bits >= self.recommendedEntropyBits:
++        if bits >= self.config.recommendedEntropyBits:
+             return
+-        minLength = math.ceil(self.recommendedEntropyBits / bitsPerChar)
+-        print("Warning: under", self.recommendedEntropyBits, "bits. Use", minLength, "or more characters.")
++        minLength = math.ceil(self.config.recommendedEntropyBits / bitsPerChar)
++        print("Warning: under", self.config.recommendedEntropyBits, "bits. Use", minLength, "or more characters.")
+@@ line 73, run
+-                    """(number = length, default to 64, will include special characters if end with '?'. ^c to exit)\nInput a number and an optional '?': """
++                    f"""(number = length, default to {self.config.defaultLength}, will include special characters if end with '?'. ^c to exit)\nInput a number and an optional '?': """
+@@ lines 89-94, main
+     try:
+-        generator = PasswordGenerator()
++        config = loadConfig()
++    except ConfigError as e:
++        print("Config error:", e)
++        if sys.stdin.isatty():
++            # The window of a double-clicked .exe closes when the program ends.
++            input("\nPress Enter to close.")
++        sys.exit(1)
++    try:
++        generator = PasswordGenerator(config)
+         generator.run()
+     except Exception as e:
+         print("Error: ", e)
+```
+
+### `.github/workflows/build.yml`
+
+The `paths` list stays the same. The built programs do not contain `config.json`, so a change in that file starts no build.
+
+```diff
+@@ lines 40-46
+       - name: Run the new file once
+         run: |
++          cp config.json dist/
+           echo 20 | ./dist/passwordGenerator | grep "Entropy: 119 bits"
+       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+         with:
+           name: ${{ matrix.os }}
+-          path: dist/
++          # Not all of dist/: its config.json would overwrite the tracked file in the commit job.
++          path: dist/passwordGenerator*
+```
+
+### `README.md`
+
+A new section goes between "run it" and "requirement to compile" (after line 11):
+
+```markdown
+## settings
+`config.json` holds the settings. Keep it in the same folder as the program. The python script reads the one in the repo root.
+
+| Setting | Meaning |
+|---|---|
+| `defaultLength` | The password length when you type no number. |
+| `recommendedEntropyBits` | The program warns when a password has fewer bits. 256 "is believed" sufficient, as of 2015 ([Python docs](https://docs.python.org/3/library/secrets.html#how-many-bytes-should-tokens-use)). |
+| `specialCharacters` | The characters that `?` adds. Write `"` as `\"`, and `\` as `\\`. |
+
+A change works at the next start, without a new build. When `config.json` is missing or wrong, the program stops and shows a correct example.
+```
+
+The build section gets one more sentence after "The new file goes to `dist/`." (line 27): "Copy `config.json` there before you run it."
+
+## Review
+
+Items 1 to 5 are done (2026-12-25). Nothing is committed or pushed.
+
+- Files: `config.json` and `src/config.py` are new. `src/passwordGenerator.py`, `.github/workflows/build.yml`, `README.md`, and this file have edits. `git ls-files --eol` still shows `crlf` for `src/passwordGenerator.py`.
+- Tests 1 to 3: all 35 checks passed on the Python script. They also passed on `dist/passwordGenerator`, made with the build command from the workflow. 26 checks use missing or wrong files, and 9 use correct files.
+- "Press Enter to close.": in a Linux terminal, `dist/passwordGenerator` stayed open after the error. After Enter, it ended with exit code 1.
+- Test 4: the old script (`c7b5cf4`) and the new script gave the same output for the 12 inputs. Passwords are random, so the test compares only their length.
+- Test 5: `schema errors: 0`. The two lines of the workflow test also ran here: `cp config.json dist/`, and then `echo 20 | ./dist/passwordGenerator | grep "Entropy: 119 bits"`. They printed `Entropy: 119 bits`.
+- Until item 7 is done, `passwordGenerator` and `passwordGenerator.exe` in the repo root are the old programs. They ignore `config.json`.
+- Not tested on this computer: the Windows file.
+
+---
+
 # Install PyInstaller with uv instead of pip
 
 - Repo: `/home/user0/dev_env/Password_Generator`
@@ -32,8 +319,8 @@
 
 ## Checklist: Sean
 
-- [ ] 8. Commit and push the branch. The two `build` jobs in the Actions tab must be green, Windows included.
-- [ ] 9. Merge into `main`. GitHub builds again and commits both files.
+- [x] 8. Commit and push the branch. The two `build` jobs in the Actions tab must be green, Windows included.
+- [x] 9. Merge into `main`. GitHub builds again and commits both files.
 
 ## Tests on this computer
 
@@ -49,7 +336,7 @@
 
 ## Review
 
-Items 1 to 7 are done (2026-12-21). Nothing is committed or pushed.
+Items 1 to 7 are done (2026-12-21). The user committed them in `5248021`.
 
 - `mise use uv@0.14.0` printed "mise ✓ uv@0.14.0" and wrote `uv = "0.14.0"` to `mise.toml`. It made no `mise.lock`.
 - Test 1: `mise exec -- printenv UV_PYTHON` printed `/home/user0/.local/share/mise/installs/python/3.12.16`. `.venv/pyvenv.cfg:1` is `home = /home/user0/.local/share/mise/installs/python/3.12.16/bin`. `uv add` printed "Using CPython 3.12.16 interpreter at: /home/user0/.local/share/mise/installs/python/3.12.16/bin/python".
@@ -59,7 +346,9 @@ Items 1 to 7 are done (2026-12-21). Nothing is committed or pushed.
 - Test 4: the build log shows "PyInstaller: 6.22.3", "Python environment: /home/user0/dev_env/Password_Generator/.venv", the mise `libpython3.12.so.1.0`, and "Build complete!". `echo 20 | ./dist/passwordGenerator` printed `Entropy: 119 bits`.
 - Test 5: the schema check printed `schema errors: 0`, with `pyproject.toml` and `uv.lock` in the trigger paths. `git status` shows only the files from this plan, plus `secure-random-handoff.md`.
 - Not changed: the comment at `src/passwordGenerator.py:3-4` still shows `pyinstaller` without `uv run`. It was not in the approved file list.
-- Not tested: the Windows build with uv and `UV_PYTHON`.
+- Not tested on this computer: the Windows build with uv and `UV_PYTHON`.
+
+Items 8 and 9 are done (2026-12-21). Pull request 1 is merged in `6399d37`. Then `github-actions[bot]` pushed `c7b5cf4` "build binaries from 6399d37…". The `commit` job starts only after both build jobs pass (`.github/workflows/build.yml:53`), so the Windows build with uv works.
 
 ---
 

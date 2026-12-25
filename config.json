@@ -1,0 +1,5 @@
+{
+  "defaultLength": 32,
+  "recommendedEntropyBits": 256,
+  "specialCharacters": "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
+}
